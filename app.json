@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "ZAYRON AI",
+    "slug": "zayron-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.zayron.ai"
+    },
+    "android": {
+      "package": "com.zayron.ai",
+      "adaptiveIcon": {
+        "backgroundColor": "#050709"
+      }
+    },
+    "splash": {
+      "backgroundColor": "#050709"
+    }
+  }
+}

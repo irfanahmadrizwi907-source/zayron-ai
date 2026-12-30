@@ -19,5 +19,5 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm install
-      - name: Export Android and iOS bundles
+      - name: Export Android and web bundles
         run: npx expo export --platform all

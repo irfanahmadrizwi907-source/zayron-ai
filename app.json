@@ -2,6 +2,7 @@
   "expo": {
     "name": "ZAYRON AI",
     "slug": "zayron-ai",
+    "owner": "irfanzada",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
@@ -18,6 +19,11 @@
     },
     "splash": {
       "backgroundColor": "#050709"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "59e8111c-6afa-48c5-a15a-6c474a845bc2"
+      }
     }
   }
 }

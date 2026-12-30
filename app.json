@@ -7,13 +7,7 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
-    "ios": {
-      "supportsTablet": true,
-      "bundleIdentifier": "com.zayron.ai",
-      "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      }
-    },
+    "platforms": ["android", "web"],
     "android": {
       "package": "com.zayron.ai",
       "adaptiveIcon": {

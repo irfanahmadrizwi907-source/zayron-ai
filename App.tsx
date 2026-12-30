@@ -6,6 +6,10 @@ import {
   StyleSheet,
   Pressable,
   ScrollView,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  ActivityIndicator,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 
@@ -14,14 +18,58 @@ const BLUE = "#00E5FF";
 const WHITE = "#F5FFFF";
 const MUTED = "#8DA3A0";
 const BG = "#050709";
+const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? "https://zayron-ai.netlify.app";
+
+type ChatMessage = { role: "user" | "assistant"; content: string };
 
 export default function App() {
-  const [listening, setListening] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+
+  async function sendMessage() {
+    const text = draft.trim();
+    if (!text || sending) return;
+
+    if (!API_BASE_URL.trim()) {
+      setError("AI server address is not configured yet. Please finish the app setup.");
+      return;
+    }
+
+    const nextMessages: ChatMessage[] = [...messages, { role: "user", content: text }];
+    setMessages(nextMessages);
+    setDraft("");
+    setError("");
+    setSending(true);
+
+    try {
+      const baseUrl = API_BASE_URL.trim().replace(/\/+$/, "");
+      const response = await fetch(`${baseUrl}/.netlify/functions/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: nextMessages.slice(-12) }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Could not get a reply. Please try again.");
+      if (typeof data.reply !== "string" || !data.reply.trim()) {
+        throw new Error("The assistant returned an empty reply. Please try again.");
+      }
+      setMessages((current) => [...current, { role: "assistant", content: data.reply }]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Connection failed. Please try again.");
+    } finally {
+      setSending(false);
+    }
+  }
 
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
-      <ScrollView contentContainerStyle={styles.container}>
+      <KeyboardAvoidingView
+        style={styles.keyboard}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
         <View style={styles.header}>
           <View>
             <Text style={styles.brand}>ZAYRON <Text style={styles.brandAccent}>AI</Text></Text>
@@ -29,94 +77,107 @@ export default function App() {
           </View>
           <View style={styles.onlinePill}>
             <View style={styles.onlineDot} />
-            <Text style={styles.onlineText}>ONLINE</Text>
+            <Text style={styles.onlineText}>ANDROID FIRST</Text>
           </View>
         </View>
 
-        <View style={styles.hero}>
-          <View style={styles.orbOuter}>
-            <View style={styles.orbMiddle}>
-              <View style={styles.orbInner}>
-                <Text style={styles.orbLetter}>Z</Text>
-              </View>
-            </View>
-          </View>
-          <Text style={styles.greeting}>Hello. I'm <Text style={styles.green}>ZAYRON.</Text></Text>
-          <Text style={styles.description}>Your personal intelligent assistant.</Text>
-          <Text style={styles.statusLine}>READY WHEN YOU ARE</Text>
+        <View style={styles.titleArea}>
+          <Text style={styles.greeting}>Your AI, <Text style={styles.green}>ready to help.</Text></Text>
+          <Text style={styles.description}>Ask anything. ZAYRON is here to assist.</Text>
         </View>
 
-        <Pressable
-          style={[styles.voiceButton, listening && styles.voiceButtonActive]}
-          onPress={() => setListening((value) => !value)}
+        <ScrollView
+          style={styles.chat}
+          contentContainerStyle={styles.chatContent}
+          keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.voiceIcon}>{listening ? "■" : "◉"}</Text>
-          <Text style={styles.voiceLabel}>{listening ? "TAP TO STOP" : "TAP TO SPEAK"}</Text>
-        </Pressable>
-        <Text style={styles.note}>VOICE INTERFACE PREVIEW · MICROPHONE NOT CONNECTED YET</Text>
+          {messages.length === 0 ? (
+            <View style={styles.emptyState}>
+              <View style={styles.orbOuter}>
+                <View style={styles.orbInner}><Text style={styles.orbLetter}>Z</Text></View>
+              </View>
+              <Text style={styles.emptyTitle}>Hello. I'm ZAYRON.</Text>
+              <Text style={styles.emptyText}>Send your first message to start a conversation.</Text>
+            </View>
+          ) : messages.map((message, index) => (
+            <View key={`${message.role}-${index}`} style={[
+              styles.messageBubble,
+              message.role === "user" ? styles.userBubble : styles.assistantBubble,
+            ]}>
+              <Text style={styles.messageRole}>{message.role === "user" ? "YOU" : "ZAYRON AI"}</Text>
+              <Text style={styles.messageText}>{message.content}</Text>
+            </View>
+          ))}
+          {sending && (
+            <View style={[styles.messageBubble, styles.assistantBubble, styles.loadingBubble]}>
+              <ActivityIndicator color={GREEN} size="small" />
+              <Text style={styles.loadingText}>ZAYRON is thinking...</Text>
+            </View>
+          )}
+          {!!error && <Text style={styles.errorText}>{error}</Text>}
+        </ScrollView>
 
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>YOUR ASSISTANT</Text>
-          <Text style={styles.sectionHint}>CORE MODULES</Text>
+        <View style={styles.composer}>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            placeholder="Message ZAYRON..."
+            placeholderTextColor="#71817E"
+            style={styles.input}
+            multiline
+            maxLength={4000}
+            editable={!sending}
+            onSubmitEditing={sendMessage}
+            returnKeyType="send"
+          />
+          <Pressable
+            onPress={sendMessage}
+            disabled={!draft.trim() || sending}
+            style={[styles.sendButton, (!draft.trim() || sending) && styles.sendDisabled]}
+          >
+            <Text style={styles.sendText}>➤</Text>
+          </Pressable>
         </View>
-        <View style={styles.grid}>
-          <Module title="AI BRAIN" detail="Intelligence engine" symbol="✧" color={GREEN} />
-          <Module title="VOICE" detail="Talk naturally" symbol="◉" color={BLUE} />
-          <Module title="MEMORY" detail="Personal context" symbol="⌁" color={BLUE} />
-          <Module title="AUTOMATION" detail="Tasks & actions" symbol="⟡" color={GREEN} />
-        </View>
-        <Text style={styles.footer}>ZAYRON AI  ·  BUILT FOR WHAT'S NEXT</Text>
-      </ScrollView>
+        <Text style={styles.footer}>AI CHAT PREVIEW · VOICE & MEMORY COMING IN LATER STAGES</Text>
+      </KeyboardAvoidingView>
     </SafeAreaView>
-  );
-}
-
-function Module({ title, detail, symbol, color }: {
-  title: string;
-  detail: string;
-  symbol: string;
-  color: string;
-}) {
-  return (
-    <View style={styles.module}>
-      <Text style={[styles.moduleSymbol, { color }]}>{symbol}</Text>
-      <Text style={styles.moduleTitle}>{title}</Text>
-      <Text style={styles.moduleDetail}>{detail}</Text>
-    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: BG },
-  container: { paddingHorizontal: 22, paddingTop: 18, paddingBottom: 34 },
+  keyboard: { flex: 1, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 8 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   brand: { color: WHITE, fontSize: 22, fontWeight: "900", letterSpacing: 2 },
   brandAccent: { color: GREEN },
   subBrand: { color: MUTED, fontSize: 9, letterSpacing: 2.4, marginTop: 4 },
   onlinePill: { flexDirection: "row", alignItems: "center", gap: 7, borderWidth: 1, borderColor: "#14523D", paddingHorizontal: 11, paddingVertical: 7, borderRadius: 20 },
   onlineDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: GREEN },
-  onlineText: { color: GREEN, fontSize: 9, fontWeight: "800", letterSpacing: 1.2 },
-  hero: { alignItems: "center", marginTop: 58 },
-  orbOuter: { width: 190, height: 190, borderRadius: 95, borderWidth: 1, borderColor: "#087A55", alignItems: "center", justifyContent: "center", shadowColor: GREEN, shadowOpacity: 0.45, shadowRadius: 28, elevation: 12 },
-  orbMiddle: { width: 158, height: 158, borderRadius: 79, borderWidth: 1, borderColor: "#087F8C", alignItems: "center", justifyContent: "center" },
-  orbInner: { width: 122, height: 122, borderRadius: 61, backgroundColor: "#0A211B", borderWidth: 1.5, borderColor: GREEN, alignItems: "center", justifyContent: "center" },
-  orbLetter: { color: GREEN, fontSize: 68, fontWeight: "200", textShadowColor: GREEN, textShadowRadius: 18 },
-  greeting: { color: WHITE, fontSize: 23, fontWeight: "600", marginTop: 30 },
-  green: { color: GREEN, fontWeight: "900" },
-  description: { color: MUTED, fontSize: 13, marginTop: 9 },
-  statusLine: { color: BLUE, fontSize: 9, letterSpacing: 2.3, marginTop: 17, fontWeight: "700" },
-  voiceButton: { marginTop: 34, height: 58, borderRadius: 18, borderWidth: 1, borderColor: GREEN, backgroundColor: "#082018", alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 12 },
-  voiceButtonActive: { borderColor: BLUE, backgroundColor: "#071C20" },
-  voiceIcon: { color: GREEN, fontSize: 18 },
-  voiceLabel: { color: WHITE, fontSize: 12, fontWeight: "800", letterSpacing: 2 },
-  note: { color: "#657A76", fontSize: 8, letterSpacing: 1, textAlign: "center", marginTop: 10 },
-  sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 42, marginBottom: 15 },
-  sectionTitle: { color: WHITE, fontSize: 11, fontWeight: "800", letterSpacing: 1.5 },
-  sectionHint: { color: MUTED, fontSize: 8, letterSpacing: 1.2 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-  module: { width: "48%", minHeight: 112, flexGrow: 1, backgroundColor: "#0A1112", borderWidth: 1, borderColor: "#172A28", borderRadius: 16, padding: 15 },
-  moduleSymbol: { fontSize: 23, marginBottom: 10 },
-  moduleTitle: { color: WHITE, fontSize: 10, fontWeight: "900", letterSpacing: 1.1 },
-  moduleDetail: { color: MUTED, fontSize: 10, marginTop: 5 },
-  footer: { color: "#52615E", textAlign: "center", fontSize: 8, letterSpacing: 1.7, marginTop: 30 },
+  onlineText: { color: GREEN, fontSize: 8, fontWeight: "800", letterSpacing: 1 },
+  titleArea: { marginTop: 28, marginBottom: 12 },
+  greeting: { color: WHITE, fontSize: 21, fontWeight: "700" },
+  green: { color: GREEN },
+  description: { color: MUTED, fontSize: 12, marginTop: 7 },
+  chat: { flex: 1 },
+  chatContent: { flexGrow: 1, paddingVertical: 12, gap: 12 },
+  emptyState: { flex: 1, minHeight: 300, alignItems: "center", justifyContent: "center" },
+  orbOuter: { width: 112, height: 112, borderRadius: 56, borderWidth: 1, borderColor: "#087A55", alignItems: "center", justifyContent: "center", shadowColor: GREEN, shadowOpacity: 0.35, shadowRadius: 18, elevation: 8 },
+  orbInner: { width: 82, height: 82, borderRadius: 41, backgroundColor: "#0A211B", borderWidth: 1.5, borderColor: GREEN, alignItems: "center", justifyContent: "center" },
+  orbLetter: { color: GREEN, fontSize: 48, fontWeight: "200", textShadowColor: GREEN, textShadowRadius: 12 },
+  emptyTitle: { color: WHITE, fontSize: 19, fontWeight: "700", marginTop: 24 },
+  emptyText: { color: MUTED, fontSize: 12, marginTop: 8, textAlign: "center" },
+  messageBubble: { maxWidth: "91%", padding: 14, borderRadius: 16, gap: 7 },
+  userBubble: { alignSelf: "flex-end", backgroundColor: "#10251E", borderWidth: 1, borderColor: "#146343", borderBottomRightRadius: 4 },
+  assistantBubble: { alignSelf: "flex-start", backgroundColor: "#0D1517", borderWidth: 1, borderColor: "#1B3434", borderBottomLeftRadius: 4 },
+  messageRole: { color: BLUE, fontSize: 8, fontWeight: "900", letterSpacing: 1.5 },
+  messageText: { color: WHITE, fontSize: 14, lineHeight: 21 },
+  loadingBubble: { flexDirection: "row", alignItems: "center" },
+  loadingText: { color: MUTED, fontSize: 11 },
+  errorText: { color: "#FF8585", fontSize: 11, paddingHorizontal: 8 },
+  composer: { flexDirection: "row", alignItems: "flex-end", gap: 9, borderWidth: 1, borderColor: "#245044", borderRadius: 18, padding: 8, backgroundColor: "#0A1112", marginTop: 8 },
+  input: { flex: 1, color: WHITE, fontSize: 14, maxHeight: 110, minHeight: 42, paddingHorizontal: 9, paddingTop: 11, paddingBottom: 8 },
+  sendButton: { width: 42, height: 42, borderRadius: 13, backgroundColor: GREEN, alignItems: "center", justifyContent: "center" },
+  sendDisabled: { opacity: 0.35 },
+  sendText: { color: BG, fontSize: 19, fontWeight: "900" },
+  footer: { color: "#52615E", textAlign: "center", fontSize: 7, letterSpacing: 1.2, marginTop: 9, marginBottom: 3 },
 });

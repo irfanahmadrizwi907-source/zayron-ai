@@ -91,6 +91,7 @@ export default async (request) => {
           model: MODEL,
           instructions: "You are ZAYRON AI, a helpful, respectful personal AI assistant. Be clear, accurate, and concise. Do not claim to perform device actions unless an authorized integration actually performed them.",
           input: messages,
+          reasoning: { effort: "low" },
           max_output_tokens: 700,
           store: false,
         }),

@@ -104,7 +104,7 @@ export default async (request) => {
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       const safeErrorMessage = String(result?.error?.message || "No error message returned")
-        .replace(/Bearer\\s+\\S+/gi, "Bearer [REDACTED]")
+        .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
         .replace(/sk-[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
         .slice(0, 300);
       console.error("OpenAI API error details:", JSON.stringify({

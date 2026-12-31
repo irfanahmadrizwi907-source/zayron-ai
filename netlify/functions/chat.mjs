@@ -103,7 +103,17 @@ export default async (request) => {
 
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-      console.error("OpenAI API error:", upstream.status, result?.error?.code || "unknown");
+      const safeErrorMessage = String(result?.error?.message || "No error message returned")
+        .replace(/Bearer\\s+\\S+/gi, "Bearer [REDACTED]")
+        .replace(/sk-[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
+        .slice(0, 300);
+      console.error("OpenAI API error details:", JSON.stringify({
+        status: upstream.status,
+        code: result?.error?.code || "unknown",
+        type: result?.error?.type || "unknown",
+        message: safeErrorMessage,
+        requestId: upstream.headers.get("x-request-id") || "unavailable",
+      }));
       if (upstream.status === 429) return json({ error: "AI service is busy or its usage limit has been reached. Please try again later." }, 429);
       return json({ error: "The AI service could not complete this request. Please try again." }, 502);
     }

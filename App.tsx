@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Image,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 
@@ -18,7 +19,14 @@ const BLUE = "#00E5FF";
 const WHITE = "#F5FFFF";
 const MUTED = "#8DA3A0";
 const BG = "#050709";
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? "https://zayron-ai.netlify.app";
+
+// Browser deployments call their own origin (including Netlify Deploy Previews).
+// Native Android builds keep using the production API unless explicitly overridden.
+const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_BASE_URL ??
+  (Platform.OS === "web" && typeof window !== "undefined"
+    ? window.location.origin
+    : "https://zayron-ai.netlify.app");
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 
@@ -27,6 +35,35 @@ export default function App() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [adultMode, setAdultMode] = useState(false);
+  const [showAgeGate, setShowAgeGate] = useState(false);
+  const [birthDate, setBirthDate] = useState("");
+  const [ageGateError, setAgeGateError] = useState("");
+  const [activeScreen, setActiveScreen] = useState<"chat" | "images">("chat");
+  const [imagePrompt, setImagePrompt] = useState("");
+  const [imageRatio, setImageRatio] = useState("1:1");
+  const [imageBusy, setImageBusy] = useState(false);
+  const [generatedImage, setGeneratedImage] = useState("");
+  const [imageError, setImageError] = useState("");
+
+  async function generateImage() {
+    const prompt = imagePrompt.trim();
+    if (!prompt || imageBusy) return;
+    setImageBusy(true); setImageError(""); setGeneratedImage("");
+    try {
+      const baseUrl = API_BASE_URL.trim().replace(/\/+$/, "");
+      const response = await fetch(baseUrl + "/.netlify/functions/generate-image", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, aspectRatio: imageRatio }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Image generation failed. Please try again.");
+      if (typeof data.image !== "string" || !data.image.startsWith("data:image/")) throw new Error("The image service returned an invalid image.");
+      setGeneratedImage(data.image);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : "Could not generate image. Please try again.");
+    } finally { setImageBusy(false); }
+  }
 
   async function sendMessage() {
     const text = draft.trim();
@@ -48,7 +85,7 @@ export default function App() {
       const response = await fetch(`${baseUrl}/.netlify/functions/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextMessages.slice(-12) }),
+        body: JSON.stringify({ messages: nextMessages.slice(-12), mode: adultMode ? "adult_education" : "general" }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not get a reply. Please try again.");
@@ -86,6 +123,34 @@ export default function App() {
           <Text style={styles.description}>Ask anything. ZAYRON is here to assist.</Text>
         </View>
 
+        <View style={styles.navRow}>
+          <Pressable onPress={() => setActiveScreen("chat")} style={[styles.navButton, activeScreen === "chat" && styles.navActive]}><Text style={[styles.navText, activeScreen === "chat" && styles.navTextActive]}>AI CHAT</Text></Pressable>
+          <Pressable onPress={() => setActiveScreen("images")} style={[styles.navButton, activeScreen === "images" && styles.navActive]}><Text style={[styles.navText, activeScreen === "images" && styles.navTextActive]}>✦ IMAGE STUDIO</Text></Pressable>
+        </View>
+        <Pressable
+          onPress={() => adultMode ? setAdultMode(false) : setShowAgeGate(true)}
+          style={styles.adultModeButton}
+        >
+          <Text style={styles.adultModeButtonText}>{adultMode ? "18+ MODE ON · EXIT" : "18+ ADULT WELLNESS MODE"}</Text>
+        </Pressable>
+
+        {activeScreen === "images" ? (
+          <ScrollView style={styles.chat} contentContainerStyle={styles.studioContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.studioEyebrow}>ZAYRON CREATIVE LAB</Text>
+            <Text style={styles.studioTitle}>AI Image Studio</Text>
+            <Text style={styles.studioSubtitle}>Turn your imagination into an image.</Text>
+            <Text style={styles.fieldLabel}>DESCRIBE YOUR IMAGE</Text>
+            <TextInput value={imagePrompt} onChangeText={(value) => { setImagePrompt(value); setImageError(""); }} placeholder="Example: cinematic 3D Islamic architecture at golden hour..." placeholderTextColor="#71817E" style={styles.promptInput} multiline maxLength={2000} />
+            <Text style={styles.fieldLabel}>ASPECT RATIO</Text>
+            <View style={styles.ratioRow}>{["1:1", "9:16", "16:9", "4:5"].map((ratio) => <Pressable key={ratio} onPress={() => setImageRatio(ratio)} style={[styles.ratioButton, imageRatio === ratio && styles.ratioSelected]}><Text style={[styles.ratioText, imageRatio === ratio && styles.ratioTextSelected]}>{ratio}</Text></Pressable>)}</View>
+            <Pressable onPress={generateImage} disabled={!imagePrompt.trim() || imageBusy} style={[styles.generateButton, (!imagePrompt.trim() || imageBusy) && styles.sendDisabled]}>{imageBusy ? <ActivityIndicator color={BG} /> : <Text style={styles.generateText}>✦ GENERATE IMAGE</Text>}</Pressable>
+            {!!imageError && <Text style={styles.errorText}>{imageError}</Text>}
+            {imageBusy && <Text style={styles.studioHint}>Creating your image... this may take a little while.</Text>}
+            {!!generatedImage && <View style={styles.resultCard}><Text style={styles.fieldLabel}>YOUR GENERATED IMAGE</Text><Image source={{ uri: generatedImage }} style={styles.generatedImage} resizeMode="contain" /><Pressable onPress={() => setGeneratedImage("")}><Text style={styles.clearImage}>CLEAR PREVIEW</Text></Pressable></View>}
+            <Text style={styles.studioHint}>Image generation uses Cloudflare Workers AI with a daily free allowance. Usage is subject to Cloudflare's current limits.</Text>
+          </ScrollView>
+        ) : (
+        <>
         <ScrollView
           style={styles.chat}
           contentContainerStyle={styles.chatContent}
@@ -139,7 +204,36 @@ export default function App() {
           </Pressable>
         </View>
         <Text style={styles.footer}>AI CHAT PREVIEW · VOICE & MEMORY COMING IN LATER STAGES</Text>
+        </>
+        )}
       </KeyboardAvoidingView>
+      {showAgeGate && (
+        <View style={styles.ageGateOverlay}>
+          <View style={styles.ageGateCard}>
+            <Text style={styles.ageGateEyebrow}>ZAYRON AI · RESTRICTED SECTION</Text>
+            <Text style={styles.ageGateTitle}>18+ Adult Wellness</Text>
+            <Text style={styles.ageGateCopy}>This separate section is intended only for adults. Enter your date of birth to continue. Your date of birth is checked on this screen and is not sent to the AI server.</Text>
+            <TextInput value={birthDate} onChangeText={(value) => { setBirthDate(value); setAgeGateError(""); }} placeholder="YYYY-MM-DD" placeholderTextColor="#71817E" keyboardType="numbers-and-punctuation" style={styles.ageGateInput} maxLength={10} />
+            {!!ageGateError && <Text style={styles.ageGateError}>{ageGateError}</Text>}
+            <Text style={styles.ageGateNote}>Preview only: this is a self-declared age check, not identity or legal age verification. Stronger verification and privacy review are required before public release.</Text>
+            <Pressable style={styles.ageGateContinue} onPress={() => {
+              const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate.trim());
+              if (!match) { setAgeGateError("Enter a valid date in YYYY-MM-DD format."); return; }
+              const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+              const dob = new Date(year, month - 1, day);
+              if (dob.getFullYear() !== year || dob.getMonth() !== month - 1 || dob.getDate() !== day || dob > new Date()) { setAgeGateError("Enter a valid date of birth."); return; }
+              const now = new Date();
+              let age = now.getFullYear() - year;
+              if (now.getMonth() < month - 1 || (now.getMonth() === month - 1 && now.getDate() < day)) age--;
+              if (age < 18) { setAgeGateError("Adult Mode is available only to adults aged 18 or older."); return; }
+              setAdultMode(true); setShowAgeGate(false); setAgeGateError("");
+            }}>
+              <Text style={styles.ageGateContinueText}>CONTINUE TO ADULT MODE</Text>
+            </Pressable>
+            <Pressable onPress={() => { setShowAgeGate(false); setAgeGateError(""); }}><Text style={styles.ageGateCancel}>Cancel</Text></Pressable>
+          </View>
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -158,6 +252,28 @@ const styles = StyleSheet.create({
   greeting: { color: WHITE, fontSize: 21, fontWeight: "700" },
   green: { color: GREEN },
   description: { color: MUTED, fontSize: 12, marginTop: 7 },
+  navRow: { flexDirection: "row", gap: 8, marginTop: 14 },
+  navButton: { borderWidth: 1, borderColor: "#245044", borderRadius: 12, paddingHorizontal: 13, paddingVertical: 9 },
+  navActive: { borderColor: GREEN, backgroundColor: "#10251E" },
+  navText: { color: MUTED, fontSize: 9, fontWeight: "800", letterSpacing: 0.8 },
+  navTextActive: { color: GREEN },
+  studioContent: { paddingVertical: 20, gap: 13 },
+  studioEyebrow: { color: BLUE, fontSize: 9, fontWeight: "900", letterSpacing: 2 },
+  studioTitle: { color: WHITE, fontSize: 25, fontWeight: "900" },
+  studioSubtitle: { color: MUTED, fontSize: 12, marginBottom: 8 },
+  fieldLabel: { color: BLUE, fontSize: 9, fontWeight: "900", letterSpacing: 1.2, marginTop: 8 },
+  promptInput: { minHeight: 110, color: WHITE, backgroundColor: "#0A1112", borderWidth: 1, borderColor: "#245044", borderRadius: 15, padding: 13, textAlignVertical: "top", fontSize: 13 },
+  ratioRow: { flexDirection: "row", gap: 8 },
+  ratioButton: { flex: 1, borderWidth: 1, borderColor: "#245044", borderRadius: 10, paddingVertical: 11, alignItems: "center" },
+  ratioSelected: { borderColor: GREEN, backgroundColor: "#10251E" },
+  ratioText: { color: MUTED, fontSize: 11, fontWeight: "700" },
+  ratioTextSelected: { color: GREEN },
+  generateButton: { backgroundColor: GREEN, borderRadius: 13, padding: 15, alignItems: "center", marginTop: 5 },
+  generateText: { color: BG, fontSize: 11, fontWeight: "900", letterSpacing: 1 },
+  resultCard: { backgroundColor: "#0D1517", borderWidth: 1, borderColor: "#1B3434", borderRadius: 16, padding: 12, gap: 10, marginTop: 8 },
+  generatedImage: { width: "100%", aspectRatio: 1, borderRadius: 10, backgroundColor: "#050709" },
+  clearImage: { color: MUTED, textAlign: "center", fontSize: 9, fontWeight: "800", padding: 8 },
+  studioHint: { color: MUTED, fontSize: 10, lineHeight: 15, textAlign: "center", marginTop: 6 },
   chat: { flex: 1 },
   chatContent: { flexGrow: 1, paddingVertical: 12, gap: 12 },
   emptyState: { flex: 1, minHeight: 300, alignItems: "center", justifyContent: "center" },
@@ -179,5 +295,18 @@ const styles = StyleSheet.create({
   sendButton: { width: 42, height: 42, borderRadius: 13, backgroundColor: GREEN, alignItems: "center", justifyContent: "center" },
   sendDisabled: { opacity: 0.35 },
   sendText: { color: BG, fontSize: 19, fontWeight: "900" },
+  adultModeButton: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#146343", borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, marginTop: 15 },
+  adultModeButtonText: { color: GREEN, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
+  ageGateOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.88)", justifyContent: "center", padding: 20 },
+  ageGateCard: { backgroundColor: "#0D1517", borderColor: "#146343", borderWidth: 1, borderRadius: 22, padding: 20, gap: 13 },
+  ageGateEyebrow: { color: BLUE, fontSize: 9, fontWeight: "900", letterSpacing: 1.4 },
+  ageGateTitle: { color: WHITE, fontSize: 23, fontWeight: "800" },
+  ageGateCopy: { color: MUTED, fontSize: 13, lineHeight: 20 },
+  ageGateInput: { color: WHITE, borderWidth: 1, borderColor: "#245044", borderRadius: 12, padding: 13, fontSize: 15 },
+  ageGateError: { color: "#FF8585", fontSize: 12 },
+  ageGateNote: { color: "#A8B5B2", fontSize: 10, lineHeight: 15 },
+  ageGateContinue: { backgroundColor: GREEN, borderRadius: 12, padding: 14, alignItems: "center" },
+  ageGateContinueText: { color: BG, fontSize: 11, fontWeight: "900", letterSpacing: 0.7 },
+  ageGateCancel: { color: MUTED, textAlign: "center", padding: 7, fontSize: 12 },
   footer: { color: "#52615E", textAlign: "center", fontSize: 7, letterSpacing: 1.2, marginTop: 9, marginBottom: 3 },
 });

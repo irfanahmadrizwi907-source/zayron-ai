@@ -10,9 +10,9 @@ const requestCounts = new Map();
 
 function redactSecrets(value) {
   return String(value || "unknown")
-    .replace(/Bearer\\s+\\S+/gi, "Bearer [REDACTED]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
     .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_API_KEY]")
-    .replace(/AQ\\.[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
+    .replace(/AQ\.[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
     .replace(/sk-[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
     .slice(0, 300);
 }
@@ -47,7 +47,7 @@ function getApiKey() {
     ? Netlify.env.get("GEMINI_API_KEY")
     : process.env.GEMINI_API_KEY;
   return typeof configuredKey === "string"
-    ? configuredKey.trim().replace(/^(['"])(.*)\\1$/, "$2").trim()
+    ? configuredKey.trim().replace(/^(['"])(.*)\1$/, "$2").trim()
     : "";
 }
 
@@ -102,7 +102,7 @@ export default async (request) => {
     const role = message.role === "assistant" ? "model" : "user";
     const previous = contents[contents.length - 1];
     if (previous?.role === role) {
-      previous.parts[0].text += "\\n\\n" + message.content;
+      previous.parts[0].text += "\n\n" + message.content;
     } else {
       contents.push({ role, parts: [{ text: message.content }] });
     }
@@ -114,7 +114,7 @@ export default async (request) => {
     let upstream;
     try {
       upstream = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+        \`https://generativelanguage.googleapis.com/v1beta/models/\${MODEL}:generateContent\`,
         {
           method: "POST",
           headers: {
@@ -158,7 +158,7 @@ export default async (request) => {
     const answer = (result.candidates?.[0]?.content?.parts || [])
       .filter((part) => typeof part.text === "string" && !part.thought)
       .map((part) => part.text)
-      .join("\\n")
+      .join("\n")
       .trim();
 
     if (!answer) {

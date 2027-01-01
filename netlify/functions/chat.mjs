@@ -1,4 +1,4 @@
-const MODEL = "gpt-6.3-astra";
+const MODEL = "gemini-3.5-flash-lite";
 const MAX_MESSAGES = 12;
 const MAX_MESSAGE_LENGTH = 4000;
 const WINDOW_MS = 10 * 60 * 1000;
@@ -10,7 +10,9 @@ const requestCounts = new Map();
 
 function redactSecrets(value) {
   return String(value || "unknown")
-    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/Bearer\\s+\\S+/gi, "Bearer [REDACTED]")
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED_API_KEY]")
+    .replace(/AQ\\.[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
     .replace(/sk-[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
     .slice(0, 300);
 }
@@ -40,6 +42,15 @@ function allowed(ip) {
   return true;
 }
 
+function getApiKey() {
+  const configuredKey = typeof Netlify !== "undefined" && Netlify?.env?.get
+    ? Netlify.env.get("GEMINI_API_KEY")
+    : process.env.GEMINI_API_KEY;
+  return typeof configuredKey === "string"
+    ? configuredKey.trim().replace(/^(['"])(.*)\\1$/, "$2").trim()
+    : "";
+}
+
 export default async (request) => {
   if (request.method === "OPTIONS") return new Response(null, {
     status: 204,
@@ -52,12 +63,8 @@ export default async (request) => {
 
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
 
-  // Remove accidental surrounding whitespace or copied quote characters.
-  // The secret remains server-side and is never included in logs or responses.
-  const configuredKey = process.env.OPENAI_API_KEY;
-  const apiKey = typeof configuredKey === "string"
-    ? configuredKey.trim().replace(/^(['"])(.*)\1$/, "$2").trim()
-    : "";
+  // The Gemini key stays server-side and is never included in logs or responses.
+  const apiKey = getApiKey();
   if (!apiKey) return json({ error: "AI service is not configured yet." }, 503);
 
   const ip = request.headers.get("x-nf-client-connection-ip")
@@ -88,27 +95,44 @@ export default async (request) => {
     return json({ error: "Please send a message first." }, 400);
   }
 
+  // Gemini uses "model" instead of "assistant". Merge adjacent messages with
+  // the same role so a retry after a failed response remains valid history.
+  const contents = [];
+  for (const message of messages) {
+    const role = message.role === "assistant" ? "model" : "user";
+    const previous = contents[contents.length - 1];
+    if (previous?.role === role) {
+      previous.parts[0].text += "\\n\\n" + message.content;
+    } else {
+      contents.push({ role, parts: [{ text: message.content }] });
+    }
+  }
+
   try {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 25000);
     let upstream;
     try {
-      upstream = await fetch("https://api.openai.com/v1/responses", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
+      upstream = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: {
+              parts: [{
+                text: "You are ZAYRON AI, a helpful, respectful personal AI assistant. Be clear, accurate, and concise. Do not claim to perform device actions unless an authorized integration actually performed them.",
+              }],
+            },
+            contents,
+            generationConfig: { maxOutputTokens: 700 },
+          }),
+          signal: controller.signal,
         },
-        body: JSON.stringify({
-          model: MODEL,
-          instructions: "You are ZAYRON AI, a helpful, respectful personal AI assistant. Be clear, accurate, and concise. Do not claim to perform device actions unless an authorized integration actually performed them.",
-          input: messages,
-          reasoning: { effort: "low" },
-          max_output_tokens: 700,
-          store: false,
-        }),
-        signal: controller.signal,
-      });
+      );
     } finally {
       clearTimeout(timeout);
     }
@@ -116,28 +140,35 @@ export default async (request) => {
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       const safeErrorMessage = redactSecrets(result?.error?.message || "No error message returned");
-      console.error("OpenAI API error details:", JSON.stringify({
+      console.error("Gemini API error details:", JSON.stringify({
         status: upstream.status,
-        code: result?.error?.code || "unknown",
-        type: result?.error?.type || "unknown",
+        code: result?.error?.status || "unknown",
         message: safeErrorMessage,
-        requestId: upstream.headers.get("x-request-id") || "unavailable",
+        requestId: upstream.headers.get("x-goog-request-id") || "unavailable",
       }));
-      if (upstream.status === 429) return json({ error: "AI service is busy or its usage limit has been reached. Please try again later." }, 429);
+      if (upstream.status === 429) {
+        return json({ error: "Gemini is busy or its usage limit has been reached. Please try again later." }, 429);
+      }
+      if (upstream.status === 503) {
+        return json({ error: "Gemini is temporarily busy. Please try again shortly." }, 503);
+      }
       return json({ error: "The AI service could not complete this request. Please try again." }, 502);
     }
 
-    const answer = (result.output || [])
-      .flatMap((item) => item.content || [])
-      .filter((item) => item.type === "output_text")
-      .map((item) => item.text || "")
-      .join("\n")
+    const answer = (result.candidates?.[0]?.content?.parts || [])
+      .filter((part) => typeof part.text === "string" && !part.thought)
+      .map((part) => part.text)
+      .join("\\n")
       .trim();
 
-    if (!answer) return json({ error: "The AI returned an empty response. Please try again." }, 502);
+    if (!answer) {
+      return json({ error: "The AI returned an empty response. Please try again." }, 502);
+    }
     return json({ reply: answer });
   } catch (error) {
-    if (error?.name === "AbortError") return json({ error: "The AI request timed out. Please try again." }, 504);
+    if (error?.name === "AbortError") {
+      return json({ error: "The AI request timed out. Please try again." }, 504);
+    }
     console.error("ZAYRON chat function failed:", JSON.stringify({
       name: error?.name || "Error",
       message: redactSecrets(error?.message || "unknown error"),

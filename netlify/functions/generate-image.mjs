@@ -1,4 +1,4 @@
-const MODEL = "gemini-3.1-flash-image";
+const MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const MAX_PROMPT_LENGTH = 2000;
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_REQUESTS_PER_WINDOW = 3;
@@ -18,11 +18,11 @@ function json(data, status = 200) {
   });
 }
 
-function getApiKey() {
-  const key = typeof Netlify !== "undefined" && Netlify?.env?.get
-    ? Netlify.env.get("GEMINI_API_KEY")
-    : process.env.GEMINI_API_KEY;
-  return typeof key === "string" ? key.trim().replace(/^(['"])(.*)\1$/, "$2").trim() : "";
+function getEnv(name) {
+  const value = typeof Netlify !== "undefined" && Netlify?.env?.get
+    ? Netlify.env.get(name)
+    : process.env[name];
+  return typeof value === "string" ? value.trim().replace(/^(['"])(.*)\\1$/, "$2").trim() : "";
 }
 
 function allowed(ip) {
@@ -37,6 +37,24 @@ function allowed(ip) {
   return true;
 }
 
+function dimensions(ratio) {
+  switch (ratio) {
+    case "9:16": return { width: 576, height: 1024 };
+    case "16:9": return { width: 1024, height: 576 };
+    case "4:5": return { width: 819, height: 1024 };
+    default: return { width: 1024, height: 1024 };
+  }
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
 export default async (request) => {
   if (request.method === "OPTIONS") return new Response(null, {
     status: 204,
@@ -48,8 +66,11 @@ export default async (request) => {
   });
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
 
-  const apiKey = getApiKey();
-  if (!apiKey) return json({ error: "Image service is not configured yet. Add GEMINI_API_KEY in Netlify." }, 503);
+  const accountId = getEnv("CLOUDFLARE_ACCOUNT_ID");
+  const apiToken = getEnv("CLOUDFLARE_API_TOKEN");
+  if (!accountId || !apiToken) {
+    return json({ error: "Image service setup is incomplete. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in Netlify." }, 503);
+  }
 
   const ip = request.headers.get("x-nf-client-connection-ip")
     || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
@@ -67,38 +88,47 @@ export default async (request) => {
     const timeout = setTimeout(() => controller.abort(), 90000);
     let upstream;
     try {
-      upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: "Create a high-quality image based on this request. Follow the requested aspect ratio. Prompt: " + prompt }] }],
-          generationConfig: {
-            responseModalities: ["IMAGE"],
-            imageConfig: { aspectRatio },
+      upstream = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${MODEL}`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiToken}`,
           },
-        }),
-        signal: controller.signal,
-      });
+          body: JSON.stringify({ prompt, ...dimensions(aspectRatio), steps: 4 }),
+          signal: controller.signal,
+        },
+      );
     } finally { clearTimeout(timeout); }
 
-    const result = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      const safeMessage = String(result?.error?.message || "unknown").replace(/AIza[0-9A-Za-z_-]{20,}/g, "[REDACTED]").slice(0, 240);
-      console.error("Gemini image API error:", JSON.stringify({ status: upstream.status, message: safeMessage }));
-      if (upstream.status === 429) return json({ error: "Gemini image quota or rate limit reached. Try again later." }, 429);
-      if (upstream.status === 503) return json({ error: "The image service is busy. Please try again shortly." }, 503);
-      if (upstream.status === 400 || upstream.status === 403) return json({ error: "Gemini image generation is unavailable for this API key or request. Check model access and billing in Google AI Studio." }, 502);
-      return json({ error: "The image service could not complete this request." }, 502);
+    const contentType = upstream.headers.get("content-type") || "";
+    let imageData = "";
+    let mimeType = contentType.includes("image/jpeg") ? "image/jpeg" : "image/png";
+    let result = {};
+    if (contentType.includes("application/json")) {
+      result = await upstream.json().catch(() => ({}));
+      const image = result?.result?.image || result?.result?.data?.[0]?.image || result?.image;
+      if (typeof image === "string" && image.length > 100) imageData = image.replace(/^data:image\\/[a-zA-Z0-9.+-]+;base64,/, "");
+    } else if (contentType.startsWith("image/") && upstream.ok) {
+      imageData = bytesToBase64(new Uint8Array(await upstream.arrayBuffer()));
+      mimeType = contentType.split(";")[0];
+    } else {
+      result = await upstream.json().catch(() => ({}));
     }
 
-    const parts = result.candidates?.[0]?.content?.parts || [];
-    const imagePart = parts.find((part) => part.inlineData?.data && /^image\/(png|jpeg|webp)$/.test(part.inlineData.mimeType || ""));
-    if (!imagePart) {
-      const blocked = result.promptFeedback?.blockReason || result.candidates?.[0]?.finishReason;
-      return json({ error: blocked ? "This prompt could not be generated. Please revise it and try again." : "The image service returned no image. Please try again." }, 502);
+    if (!upstream.ok || result?.success === false || !imageData) {
+      const providerMessage = String(result?.errors?.[0]?.message || result?.error?.message || "unknown")
+        .replace(/Bearer\\s+[^\\s]+/gi, "Bearer [REDACTED]").slice(0, 220);
+      console.error("Cloudflare image API error:", JSON.stringify({ status: upstream.status, message: providerMessage }));
+      if (upstream.status === 429) return json({ error: "Cloudflare free image quota or rate limit reached. Please try again after the daily limit resets." }, 429);
+      if (upstream.status === 401 || upstream.status === 403) return json({ error: "Cloudflare rejected the API token. Check that it has Workers AI permission." }, 502);
+      if (upstream.status === 400) return json({ error: "Cloudflare could not process this image prompt or size. Please try a simpler prompt." }, 400);
+      if (upstream.status === 503) return json({ error: "Cloudflare image service is busy. Please try again shortly." }, 503);
+      return json({ error: "Cloudflare image generation failed. Please check your Workers AI account and quota." }, 502);
     }
-    const mimeType = imagePart.inlineData.mimeType;
-    return json({ image: "data:" + mimeType + ";base64," + imagePart.inlineData.data, mimeType, model: MODEL });
+
+    return json({ image: `data:${mimeType};base64,${imageData}`, mimeType, model: MODEL });
   } catch (error) {
     if (error?.name === "AbortError") return json({ error: "Image generation took too long. Please try again." }, 504);
     console.error("ZAYRON image function failed:", JSON.stringify({ name: error?.name || "Error" }));

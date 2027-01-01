@@ -114,7 +114,7 @@ export default async (request) => {
     let upstream;
     try {
       upstream = await fetch(
-        \`https://generativelanguage.googleapis.com/v1beta/models/\${MODEL}:generateContent\`,
+        "https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent",
         {
           method: "POST",
           headers: {

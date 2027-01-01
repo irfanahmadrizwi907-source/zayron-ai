@@ -51,7 +51,7 @@ export default function App() {
     setSending(true);
 
     try {
-      const baseUrl = API_BASE_URL.trim().replace(/\\/+$/, "");
+      const baseUrl = API_BASE_URL.trim().replace(/\/+$/, "");
       const response = await fetch(`${baseUrl}/.netlify/functions/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

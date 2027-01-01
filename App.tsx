@@ -18,7 +18,14 @@ const BLUE = "#00E5FF";
 const WHITE = "#F5FFFF";
 const MUTED = "#8DA3A0";
 const BG = "#050709";
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL ?? "https://zayron-ai.netlify.app";
+
+// Browser deployments call their own origin (including Netlify Deploy Previews).
+// Native Android builds keep using the production API unless explicitly overridden.
+const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_BASE_URL ??
+  (Platform.OS === "web" && typeof window !== "undefined"
+    ? window.location.origin
+    : "https://zayron-ai.netlify.app");
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
 
@@ -44,7 +51,7 @@ export default function App() {
     setSending(true);
 
     try {
-      const baseUrl = API_BASE_URL.trim().replace(/\/+$/, "");
+      const baseUrl = API_BASE_URL.trim().replace(/\\/+$/, "");
       const response = await fetch(`${baseUrl}/.netlify/functions/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

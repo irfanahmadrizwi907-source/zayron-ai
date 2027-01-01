@@ -34,6 +34,10 @@ export default function App() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [adultMode, setAdultMode] = useState(false);
+  const [showAgeGate, setShowAgeGate] = useState(false);
+  const [birthDate, setBirthDate] = useState("");
+  const [ageGateError, setAgeGateError] = useState("");
 
   async function sendMessage() {
     const text = draft.trim();
@@ -55,7 +59,7 @@ export default function App() {
       const response = await fetch(`${baseUrl}/.netlify/functions/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextMessages.slice(-12) }),
+        body: JSON.stringify({ messages: nextMessages.slice(-12), mode: adultMode ? "adult_education" : "general" }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not get a reply. Please try again.");
@@ -92,6 +96,13 @@ export default function App() {
           <Text style={styles.greeting}>Your AI, <Text style={styles.green}>ready to help.</Text></Text>
           <Text style={styles.description}>Ask anything. ZAYRON is here to assist.</Text>
         </View>
+
+        <Pressable
+          onPress={() => adultMode ? setAdultMode(false) : setShowAgeGate(true)}
+          style={styles.adultModeButton}
+        >
+          <Text style={styles.adultModeButtonText}>{adultMode ? "18+ MODE ON · EXIT" : "18+ ADULT WELLNESS MODE"}</Text>
+        </Pressable>
 
         <ScrollView
           style={styles.chat}
@@ -147,6 +158,33 @@ export default function App() {
         </View>
         <Text style={styles.footer}>AI CHAT PREVIEW · VOICE & MEMORY COMING IN LATER STAGES</Text>
       </KeyboardAvoidingView>
+      {showAgeGate && (
+        <View style={styles.ageGateOverlay}>
+          <View style={styles.ageGateCard}>
+            <Text style={styles.ageGateEyebrow}>ZAYRON AI · RESTRICTED SECTION</Text>
+            <Text style={styles.ageGateTitle}>18+ Adult Wellness</Text>
+            <Text style={styles.ageGateCopy}>This separate section is intended only for adults. Enter your date of birth to continue. Your date of birth is checked on this screen and is not sent to the AI server.</Text>
+            <TextInput value={birthDate} onChangeText={(value) => { setBirthDate(value); setAgeGateError(""); }} placeholder="YYYY-MM-DD" placeholderTextColor="#71817E" keyboardType="numbers-and-punctuation" style={styles.ageGateInput} maxLength={10} />
+            {!!ageGateError && <Text style={styles.ageGateError}>{ageGateError}</Text>}
+            <Text style={styles.ageGateNote}>Preview only: this is a self-declared age check, not identity or legal age verification. Stronger verification and privacy review are required before public release.</Text>
+            <Pressable style={styles.ageGateContinue} onPress={() => {
+              const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDate.trim());
+              if (!match) { setAgeGateError("Enter a valid date in YYYY-MM-DD format."); return; }
+              const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+              const dob = new Date(year, month - 1, day);
+              if (dob.getFullYear() !== year || dob.getMonth() !== month - 1 || dob.getDate() !== day || dob > new Date()) { setAgeGateError("Enter a valid date of birth."); return; }
+              const now = new Date();
+              let age = now.getFullYear() - year;
+              if (now.getMonth() < month - 1 || (now.getMonth() === month - 1 && now.getDate() < day)) age--;
+              if (age < 18) { setAgeGateError("Adult Mode is available only to adults aged 18 or older."); return; }
+              setAdultMode(true); setShowAgeGate(false); setAgeGateError("");
+            }}>
+              <Text style={styles.ageGateContinueText}>CONTINUE TO ADULT MODE</Text>
+            </Pressable>
+            <Pressable onPress={() => { setShowAgeGate(false); setAgeGateError(""); }}><Text style={styles.ageGateCancel}>Cancel</Text></Pressable>
+          </View>
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -186,5 +224,18 @@ const styles = StyleSheet.create({
   sendButton: { width: 42, height: 42, borderRadius: 13, backgroundColor: GREEN, alignItems: "center", justifyContent: "center" },
   sendDisabled: { opacity: 0.35 },
   sendText: { color: BG, fontSize: 19, fontWeight: "900" },
+  adultModeButton: { alignSelf: "flex-start", borderWidth: 1, borderColor: "#146343", borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, marginTop: 15 },
+  adultModeButtonText: { color: GREEN, fontSize: 9, fontWeight: "800", letterSpacing: 1 },
+  ageGateOverlay: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.88)", justifyContent: "center", padding: 20 },
+  ageGateCard: { backgroundColor: "#0D1517", borderColor: "#146343", borderWidth: 1, borderRadius: 22, padding: 20, gap: 13 },
+  ageGateEyebrow: { color: BLUE, fontSize: 9, fontWeight: "900", letterSpacing: 1.4 },
+  ageGateTitle: { color: WHITE, fontSize: 23, fontWeight: "800" },
+  ageGateCopy: { color: MUTED, fontSize: 13, lineHeight: 20 },
+  ageGateInput: { color: WHITE, borderWidth: 1, borderColor: "#245044", borderRadius: 12, padding: 13, fontSize: 15 },
+  ageGateError: { color: "#FF8585", fontSize: 12 },
+  ageGateNote: { color: "#A8B5B2", fontSize: 10, lineHeight: 15 },
+  ageGateContinue: { backgroundColor: GREEN, borderRadius: 12, padding: 14, alignItems: "center" },
+  ageGateContinueText: { color: BG, fontSize: 11, fontWeight: "900", letterSpacing: 0.7 },
+  ageGateCancel: { color: MUTED, textAlign: "center", padding: 7, fontSize: 12 },
   footer: { color: "#52615E", textAlign: "center", fontSize: 7, letterSpacing: 1.2, marginTop: 9, marginBottom: 3 },
 });

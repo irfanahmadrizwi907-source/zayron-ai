@@ -147,7 +147,7 @@ export default function App() {
             {!!imageError && <Text style={styles.errorText}>{imageError}</Text>}
             {imageBusy && <Text style={styles.studioHint}>Creating your image... this may take a little while.</Text>}
             {!!generatedImage && <View style={styles.resultCard}><Text style={styles.fieldLabel}>YOUR GENERATED IMAGE</Text><Image source={{ uri: generatedImage }} style={styles.generatedImage} resizeMode="contain" /><Pressable onPress={() => setGeneratedImage("")}><Text style={styles.clearImage}>CLEAR PREVIEW</Text></Pressable></View>}
-            <Text style={styles.studioHint}>Image generation uses your connected Gemini API quota. Generated images may include Google's AI provenance watermark.</Text>
+            <Text style={styles.studioHint}>Image generation uses Cloudflare Workers AI with a daily free allowance. Usage is subject to Cloudflare's current limits.</Text>
           </ScrollView>
         ) : (
         <>

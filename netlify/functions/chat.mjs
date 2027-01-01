@@ -10,7 +10,7 @@ const requestCounts = new Map();
 
 function redactSecrets(value) {
   return String(value || "unknown")
-    .replace(/Bearer\\s+\\S+/gi, "Bearer [REDACTED]")
+    .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
     .replace(/sk-[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
     .slice(0, 300);
 }
@@ -56,7 +56,7 @@ export default async (request) => {
   // The secret remains server-side and is never included in logs or responses.
   const configuredKey = process.env.OPENAI_API_KEY;
   const apiKey = typeof configuredKey === "string"
-    ? configuredKey.trim().replace(/^(['"])(.*)\\1$/, "$2").trim()
+    ? configuredKey.trim().replace(/^(['"])(.*)\1$/, "$2").trim()
     : "";
   if (!apiKey) return json({ error: "AI service is not configured yet." }, 503);
 

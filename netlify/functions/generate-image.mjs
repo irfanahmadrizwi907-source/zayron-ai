@@ -22,7 +22,7 @@ function getEnv(name) {
   const value = typeof Netlify !== "undefined" && Netlify?.env?.get
     ? Netlify.env.get(name)
     : process.env[name];
-  return typeof value === "string" ? value.trim().replace(/^(['"])(.*)\\1$/, "$2").trim() : "";
+  return typeof value === "string" ? value.trim().replace(/^(['"])(.*)\1$/, "$2").trim() : "";
 }
 
 function allowed(ip) {
@@ -41,7 +41,7 @@ function dimensions(ratio) {
   switch (ratio) {
     case "9:16": return { width: 576, height: 1024 };
     case "16:9": return { width: 1024, height: 576 };
-    case "4:5": return { width: 819, height: 1024 };
+    case "4:5": return { width: 816, height: 1024 };
     default: return { width: 1024, height: 1024 };
   }
 }
@@ -109,7 +109,7 @@ export default async (request) => {
     if (contentType.includes("application/json")) {
       result = await upstream.json().catch(() => ({}));
       const image = result?.result?.image || result?.result?.data?.[0]?.image || result?.image;
-      if (typeof image === "string" && image.length > 100) imageData = image.replace(/^data:image\\/[a-zA-Z0-9.+-]+;base64,/, "");
+      if (typeof image === "string" && image.length > 100) imageData = image.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, "");
     } else if (contentType.startsWith("image/") && upstream.ok) {
       imageData = bytesToBase64(new Uint8Array(await upstream.arrayBuffer()));
       mimeType = contentType.split(";")[0];

@@ -8,6 +8,13 @@ const MAX_REQUESTS_PER_WINDOW = 10;
 // shared rate limiting before opening this endpoint to public traffic.
 const requestCounts = new Map();
 
+function redactSecrets(value) {
+  return String(value || "unknown")
+    .replace(/Bearer\\s+\\S+/gi, "Bearer [REDACTED]")
+    .replace(/sk-[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
+    .slice(0, 300);
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -45,7 +52,12 @@ export default async (request) => {
 
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
 
-  const apiKey = process.env.OPENAI_API_KEY;
+  // Remove accidental surrounding whitespace or copied quote characters.
+  // The secret remains server-side and is never included in logs or responses.
+  const configuredKey = process.env.OPENAI_API_KEY;
+  const apiKey = typeof configuredKey === "string"
+    ? configuredKey.trim().replace(/^(['"])(.*)\\1$/, "$2").trim()
+    : "";
   if (!apiKey) return json({ error: "AI service is not configured yet." }, 503);
 
   const ip = request.headers.get("x-nf-client-connection-ip")
@@ -103,10 +115,7 @@ export default async (request) => {
 
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
-      const safeErrorMessage = String(result?.error?.message || "No error message returned")
-        .replace(/Bearer\s+\S+/gi, "Bearer [REDACTED]")
-        .replace(/sk-[A-Za-z0-9_-]+/g, "[REDACTED_API_KEY]")
-        .slice(0, 300);
+      const safeErrorMessage = redactSecrets(result?.error?.message || "No error message returned");
       console.error("OpenAI API error details:", JSON.stringify({
         status: upstream.status,
         code: result?.error?.code || "unknown",
@@ -129,7 +138,10 @@ export default async (request) => {
     return json({ reply: answer });
   } catch (error) {
     if (error?.name === "AbortError") return json({ error: "The AI request timed out. Please try again." }, 504);
-    console.error("ZAYRON chat function failed:", error?.message || "unknown error");
+    console.error("ZAYRON chat function failed:", JSON.stringify({
+      name: error?.name || "Error",
+      message: redactSecrets(error?.message || "unknown error"),
+    }));
     return json({ error: "Unable to reach the AI service right now." }, 502);
   }
 };

@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
+  Image,
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 
@@ -38,6 +39,31 @@ export default function App() {
   const [showAgeGate, setShowAgeGate] = useState(false);
   const [birthDate, setBirthDate] = useState("");
   const [ageGateError, setAgeGateError] = useState("");
+  const [activeScreen, setActiveScreen] = useState<"chat" | "images">("chat");
+  const [imagePrompt, setImagePrompt] = useState("");
+  const [imageRatio, setImageRatio] = useState("1:1");
+  const [imageBusy, setImageBusy] = useState(false);
+  const [generatedImage, setGeneratedImage] = useState("");
+  const [imageError, setImageError] = useState("");
+
+  async function generateImage() {
+    const prompt = imagePrompt.trim();
+    if (!prompt || imageBusy) return;
+    setImageBusy(true); setImageError(""); setGeneratedImage("");
+    try {
+      const baseUrl = API_BASE_URL.trim().replace(/\/+$/, "");
+      const response = await fetch(baseUrl + "/.netlify/functions/generate-image", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt, aspectRatio: imageRatio }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Image generation failed. Please try again.");
+      if (typeof data.image !== "string" || !data.image.startsWith("data:image/")) throw new Error("The image service returned an invalid image.");
+      setGeneratedImage(data.image);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : "Could not generate image. Please try again.");
+    } finally { setImageBusy(false); }
+  }
 
   async function sendMessage() {
     const text = draft.trim();
@@ -97,6 +123,10 @@ export default function App() {
           <Text style={styles.description}>Ask anything. ZAYRON is here to assist.</Text>
         </View>
 
+        <View style={styles.navRow}>
+          <Pressable onPress={() => setActiveScreen("chat")} style={[styles.navButton, activeScreen === "chat" && styles.navActive]}><Text style={[styles.navText, activeScreen === "chat" && styles.navTextActive]}>AI CHAT</Text></Pressable>
+          <Pressable onPress={() => setActiveScreen("images")} style={[styles.navButton, activeScreen === "images" && styles.navActive]}><Text style={[styles.navText, activeScreen === "images" && styles.navTextActive]}>✦ IMAGE STUDIO</Text></Pressable>
+        </View>
         <Pressable
           onPress={() => adultMode ? setAdultMode(false) : setShowAgeGate(true)}
           style={styles.adultModeButton}
@@ -104,6 +134,23 @@ export default function App() {
           <Text style={styles.adultModeButtonText}>{adultMode ? "18+ MODE ON · EXIT" : "18+ ADULT WELLNESS MODE"}</Text>
         </Pressable>
 
+        {activeScreen === "images" ? (
+          <ScrollView style={styles.chat} contentContainerStyle={styles.studioContent} keyboardShouldPersistTaps="handled">
+            <Text style={styles.studioEyebrow}>ZAYRON CREATIVE LAB</Text>
+            <Text style={styles.studioTitle}>AI Image Studio</Text>
+            <Text style={styles.studioSubtitle}>Turn your imagination into an image.</Text>
+            <Text style={styles.fieldLabel}>DESCRIBE YOUR IMAGE</Text>
+            <TextInput value={imagePrompt} onChangeText={(value) => { setImagePrompt(value); setImageError(""); }} placeholder="Example: cinematic 3D Islamic architecture at golden hour..." placeholderTextColor="#71817E" style={styles.promptInput} multiline maxLength={2000} />
+            <Text style={styles.fieldLabel}>ASPECT RATIO</Text>
+            <View style={styles.ratioRow}>{["1:1", "9:16", "16:9", "4:5"].map((ratio) => <Pressable key={ratio} onPress={() => setImageRatio(ratio)} style={[styles.ratioButton, imageRatio === ratio && styles.ratioSelected]}><Text style={[styles.ratioText, imageRatio === ratio && styles.ratioTextSelected]}>{ratio}</Text></Pressable>)}</View>
+            <Pressable onPress={generateImage} disabled={!imagePrompt.trim() || imageBusy} style={[styles.generateButton, (!imagePrompt.trim() || imageBusy) && styles.sendDisabled]}>{imageBusy ? <ActivityIndicator color={BG} /> : <Text style={styles.generateText}>✦ GENERATE IMAGE</Text>}</Pressable>
+            {!!imageError && <Text style={styles.errorText}>{imageError}</Text>}
+            {imageBusy && <Text style={styles.studioHint}>Creating your image... this may take a little while.</Text>}
+            {!!generatedImage && <View style={styles.resultCard}><Text style={styles.fieldLabel}>YOUR GENERATED IMAGE</Text><Image source={{ uri: generatedImage }} style={styles.generatedImage} resizeMode="contain" /><Pressable onPress={() => setGeneratedImage("")}><Text style={styles.clearImage}>CLEAR PREVIEW</Text></Pressable></View>}
+            <Text style={styles.studioHint}>Image generation uses your connected Gemini API quota. Generated images may include Google's AI provenance watermark.</Text>
+          </ScrollView>
+        ) : (
+        <>
         <ScrollView
           style={styles.chat}
           contentContainerStyle={styles.chatContent}
@@ -157,6 +204,8 @@ export default function App() {
           </Pressable>
         </View>
         <Text style={styles.footer}>AI CHAT PREVIEW · VOICE & MEMORY COMING IN LATER STAGES</Text>
+        </>
+        )}
       </KeyboardAvoidingView>
       {showAgeGate && (
         <View style={styles.ageGateOverlay}>
@@ -203,6 +252,28 @@ const styles = StyleSheet.create({
   greeting: { color: WHITE, fontSize: 21, fontWeight: "700" },
   green: { color: GREEN },
   description: { color: MUTED, fontSize: 12, marginTop: 7 },
+  navRow: { flexDirection: "row", gap: 8, marginTop: 14 },
+  navButton: { borderWidth: 1, borderColor: "#245044", borderRadius: 12, paddingHorizontal: 13, paddingVertical: 9 },
+  navActive: { borderColor: GREEN, backgroundColor: "#10251E" },
+  navText: { color: MUTED, fontSize: 9, fontWeight: "800", letterSpacing: 0.8 },
+  navTextActive: { color: GREEN },
+  studioContent: { paddingVertical: 20, gap: 13 },
+  studioEyebrow: { color: BLUE, fontSize: 9, fontWeight: "900", letterSpacing: 2 },
+  studioTitle: { color: WHITE, fontSize: 25, fontWeight: "900" },
+  studioSubtitle: { color: MUTED, fontSize: 12, marginBottom: 8 },
+  fieldLabel: { color: BLUE, fontSize: 9, fontWeight: "900", letterSpacing: 1.2, marginTop: 8 },
+  promptInput: { minHeight: 110, color: WHITE, backgroundColor: "#0A1112", borderWidth: 1, borderColor: "#245044", borderRadius: 15, padding: 13, textAlignVertical: "top", fontSize: 13 },
+  ratioRow: { flexDirection: "row", gap: 8 },
+  ratioButton: { flex: 1, borderWidth: 1, borderColor: "#245044", borderRadius: 10, paddingVertical: 11, alignItems: "center" },
+  ratioSelected: { borderColor: GREEN, backgroundColor: "#10251E" },
+  ratioText: { color: MUTED, fontSize: 11, fontWeight: "700" },
+  ratioTextSelected: { color: GREEN },
+  generateButton: { backgroundColor: GREEN, borderRadius: 13, padding: 15, alignItems: "center", marginTop: 5 },
+  generateText: { color: BG, fontSize: 11, fontWeight: "900", letterSpacing: 1 },
+  resultCard: { backgroundColor: "#0D1517", borderWidth: 1, borderColor: "#1B3434", borderRadius: 16, padding: 12, gap: 10, marginTop: 8 },
+  generatedImage: { width: "100%", aspectRatio: 1, borderRadius: 10, backgroundColor: "#050709" },
+  clearImage: { color: MUTED, textAlign: "center", fontSize: 9, fontWeight: "800", padding: 8 },
+  studioHint: { color: MUTED, fontSize: 10, lineHeight: 15, textAlign: "center", marginTop: 6 },
   chat: { flex: 1 },
   chatContent: { flexGrow: 1, paddingVertical: 12, gap: 12 },
   emptyState: { flex: 1, minHeight: 300, alignItems: "center", justifyContent: "center" },

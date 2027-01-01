@@ -119,7 +119,7 @@ export default async (request) => {
 
     if (!upstream.ok || result?.success === false || !imageData) {
       const providerMessage = String(result?.errors?.[0]?.message || result?.error?.message || "unknown")
-        .replace(/Bearer\\s+[^\\s]+/gi, "Bearer [REDACTED]").slice(0, 220);
+        .replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]").slice(0, 220);
       console.error("Cloudflare image API error:", JSON.stringify({ status: upstream.status, message: providerMessage }));
       if (upstream.status === 429) return json({ error: "Cloudflare free image quota or rate limit reached. Please try again after the daily limit resets." }, 429);
       if (upstream.status === 401 || upstream.status === 403) return json({ error: "Cloudflare rejected the API token. Check that it has Workers AI permission." }, 502);

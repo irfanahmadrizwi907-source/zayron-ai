@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   SafeAreaView,
   View,
@@ -29,9 +29,53 @@ const API_BASE_URL =
     : "https://zayron-ai.netlify.app");
 
 type ChatMessage = { role: "user" | "assistant"; content: string };
+type RecognitionLike = {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((event: any) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
 
 export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [memoryEnabled, setMemoryEnabled] = useState(true);
+  const [memoryLoaded, setMemoryLoaded] = useState(false);
+  const [voiceReplies, setVoiceReplies] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [recognition, setRecognition] = useState<RecognitionLike | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") {
+      setMemoryLoaded(true);
+      return;
+    }
+    try {
+      const saved = window.localStorage.getItem("zayron-chat-memory-v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setMessages(parsed.filter((item) => item && ["user", "assistant"].includes(item.role) && typeof item.content === "string").slice(-40));
+        }
+      }
+    } catch {
+      // Blocked or corrupt browser storage must not prevent chat from opening.
+    } finally {
+      setMemoryLoaded(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!memoryLoaded || Platform.OS !== "web" || typeof window === "undefined") return;
+    try {
+      if (memoryEnabled) window.localStorage.setItem("zayron-chat-memory-v1", JSON.stringify(messages.slice(-40)));
+      else window.localStorage.removeItem("zayron-chat-memory-v1");
+    } catch {
+      setError("Browser memory storage is unavailable. Chat will still work until this page is closed.");
+    }
+  }, [messages, memoryEnabled, memoryLoaded]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -93,6 +137,12 @@ export default function App() {
         throw new Error("The assistant returned an empty reply. Please try again.");
       }
       setMessages((current) => [...current, { role: "assistant", content: data.reply }]);
+      if (voiceReplies && Platform.OS === "web" && typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(data.reply);
+        utterance.lang = "en-IN";
+        window.speechSynthesis.speak(utterance);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Connection failed. Please try again.");
     } finally {
@@ -133,6 +183,26 @@ export default function App() {
         >
           <Text style={styles.adultModeButtonText}>{adultMode ? "18+ MODE ON · EXIT" : "18+ ADULT WELLNESS MODE"}</Text>
         </Pressable>
+        {activeScreen === "chat" && (
+          <View style={styles.assistantTools}>
+            <Pressable onPress={toggleVoiceInput} style={[styles.toolButton, listening && styles.toolButtonActive]}>
+              <Text style={styles.toolText}>{listening ? "● LISTENING..." : "🎙 VOICE INPUT"}</Text>
+            </Pressable>
+            <Pressable onPress={() => {
+              const next = !voiceReplies;
+              setVoiceReplies(next);
+              if (!next && Platform.OS === "web" && typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+            }} style={[styles.toolButton, voiceReplies && styles.toolButtonActive]}>
+              <Text style={styles.toolText}>{voiceReplies ? "VOICE REPLIES ON" : "VOICE REPLIES OFF"}</Text>
+            </Pressable>
+            <Pressable onPress={() => setMemoryEnabled((value) => !value)} style={[styles.toolButton, memoryEnabled && styles.toolButtonActive]}>
+              <Text style={styles.toolText}>{memoryEnabled ? "MEMORY ON" : "MEMORY OFF"}</Text>
+            </Pressable>
+            <Pressable onPress={clearMemory} style={styles.toolButton}>
+              <Text style={styles.toolText}>CLEAR CHAT</Text>
+            </Pressable>
+          </View>
+        )}
 
         {activeScreen === "images" ? (
           <ScrollView style={styles.chat} contentContainerStyle={styles.studioContent} keyboardShouldPersistTaps="handled">
@@ -203,7 +273,7 @@ export default function App() {
             <Text style={styles.sendText}>➤</Text>
           </Pressable>
         </View>
-        <Text style={styles.footer}>AI CHAT PREVIEW · VOICE & MEMORY COMING IN LATER STAGES</Text>
+        <Text style={styles.footer}>AI CHAT PREVIEW · VOICE & LOCAL MEMORY PREVIEW</Text>
         </>
         )}
       </KeyboardAvoidingView>

@@ -81,7 +81,16 @@ export default async (request) => {
   try { body = await request.json(); } catch { return json({ error: "Invalid JSON request." }, 400); }
   const prompt = typeof body?.prompt === "string" ? body.prompt.trim().slice(0, MAX_PROMPT_LENGTH) : "";
   const aspectRatio = ALLOWED_RATIOS.has(body?.aspectRatio) ? body.aspectRatio : "1:1";
+  const category = ["general", "romantic", "sensual", "educational"].includes(body?.category) ? body.category : "general";
+  if (category !== "general" && body?.adultMode !== true) return json({ error: "Turn on 18+ Adult Wellness Mode before using Adult Art Studio." }, 403);
   if (prompt.length < 3) return json({ error: "Please describe the image you want to create." }, 400);
+
+  const adultStyleGuidance = {
+    romantic: "Create tasteful, non-explicit romantic artwork of consenting adults. Keep all people clearly adult and fully clothed. Focus on affection, warmth, elegant styling and emotional connection. No nudity, sexual activity, pornography or minors. ",
+    sensual: "Create a tasteful, non-explicit fine-art portrait of consenting adults who are clearly adults and fully clothed. Use elegant lighting, fashion and atmosphere only. No nudity, sexual activity, pornography or minors. ",
+    educational: "Create a respectful, non-graphic educational visual about adult sexual health, wellbeing, consent or relationships. Use clean textbook or infographic styling, neutral clinical language and age-appropriate adult subjects. No eroticization, explicit sexual detail, pornography or minors. ",
+  };
+  const safePrompt = category === "general" ? prompt : adultStyleGuidance[category] + prompt;
 
   try {
     const controller = new AbortController();
@@ -97,7 +106,7 @@ export default async (request) => {
             Authorization: `Bearer ${apiToken}`,
           },
           // FLUX.1 Schnell accepts prompt and steps only; it rejects width/height.
-          body: JSON.stringify({ prompt, steps: 4 }),
+          body: JSON.stringify({ prompt: safePrompt, steps: 4 }),
           signal: controller.signal,
         },
       );

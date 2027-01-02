@@ -20,6 +20,19 @@ const WHITE = "#F5FFFF";
 const MUTED = "#8DA3A0";
 const BG = "#050709";
 
+const ISLAMIC_TOPICS = [
+  { title: "QURAN-E-KAREEM", subtitle: "Tilawat, tarjuma, tafseer aur Quranic guidance", prompt: "Quran-e-Kareem ke mutalliq meri rehnumai karein. Arabic ayat, surah aur ayat number, tarjuma aur reliable tafseer reference dein. Agar exact reference verify na ho to guess na karein." },
+  { title: "HADITH & SUNNAH", subtitle: "Hadith, Sunnah aur source references", prompt: "Is masle par Quran aur authentic Hadith ki roshni mein jawab dein. Hadith collection, kitab aur number/baab ka reference sirf jab verify ho tab dein; grading mein ikhtilaf ho to wazeh karein." },
+  { title: "SUNNI AQEEDAH", subtitle: "Aqeedah ke bunyadi masail aur istilahat", prompt: "Sunni Hanafi-Maturidi riwayat ke mutabiq is aqeedah ke masle ko asaan Roman Urdu mein samjhayen. Quran-o-Hadith aur mu'tabar Sunni ulema ke hawale dein; ikhtilafi masail mein adab rakhein." },
+  { title: "FIQH-E-HANAFI", subtitle: "Taharat, namaz, roza, zakat aur Hajj", prompt: "Is masle ka Hanafi fiqh ke mutabiq jawab dein. Hukm, zaroori sharaait aur mu'tabar Hanafi fiqh source ka hawala dein. Agar doosre Sunni madhahib mein farq ho to mukhtasar batayein." },
+  { title: "NAMAZ & IBADAT", subtitle: "Wuzu, ghusl, namaz aur rozmarra ibadat", prompt: "Mujhe is ibadat ka step-by-step tareeqa Sunni Hanafi fiqh ke mutabiq samjhayen, farz/wajib/sunnat ko alag batayein aur reliable reference dein." },
+  { title: "DUA & AZKAR", subtitle: "Masnoon duaein, durood aur azkar", prompt: "Is mauqe ki masnoon dua ya zikr Arabic, Roman transliteration, tarjuma aur authentic source ke saath batayein. Be-sanat ya ghair-mustand alfaaz ko masnoon keh kar pesh na karein." },
+  { title: "SEERAT-UN-NABI ﷺ", subtitle: "Rasoolullah ﷺ ki seerat aur akhlaq", prompt: "Seerat-un-Nabi ﷺ ka ye waqia mustanad tareekhi aur hadith sources ke saath samjhayen. Riwayat ki haisiyat wazeh karein aur ghair-sabit waqia ko yaqini na kahein." },
+  { title: "ISLAMIC HISTORY", subtitle: "Khulafa-e-Rashideen aur Islami tareekh", prompt: "Is Islami tareekhi waqia ko mu'tabar sources ke hawale se neutral aur adab ke saath samjhayen. Mukhtalif riwayat hon to unhein alag wazeh karein." },
+  { title: "RAMADAN & ZAKAT", subtitle: "Roza, sehri, iftar, zakat aur fitrana", prompt: "Ramadan/roza/zakat ke is masle ko Hanafi fiqh ke mutabiq samjhayen. Nisab ya current monetary amount poochha ho to date aur local currency ke mutabiq calculation ki zaroorat wazeh karein." },
+  { title: "ISLAMIC LEARNING", subtitle: "Bachchon ke lessons, quiz aur basic Deen", prompt: "Mujhe beginner-friendly Islamic lesson Roman Urdu mein banakar dein, Sunni Hanafi bunyadi taleem ke mutabiq, authentic references aur 5 sawalon ke quiz ke saath." },
+];
+
 // Browser deployments call their own origin (including Netlify Deploy Previews).
 // Native Android builds keep using the production API unless explicitly overridden.
 const API_BASE_URL =
@@ -83,7 +96,8 @@ export default function App() {
   const [showAgeGate, setShowAgeGate] = useState(false);
   const [birthDate, setBirthDate] = useState("");
   const [ageGateError, setAgeGateError] = useState("");
-  const [activeScreen, setActiveScreen] = useState<"chat" | "images">("chat");
+  const [activeScreen, setActiveScreen] = useState<"chat" | "images" | "islamic">("chat");
+  const [islamicMode, setIslamicMode] = useState(false);
   const [imagePrompt, setImagePrompt] = useState("");
   const [imageRatio, setImageRatio] = useState("1:1");
   const [imageCategory, setImageCategory] = useState("general");
@@ -134,7 +148,7 @@ export default function App() {
       const response = await fetch(`${baseUrl}/.netlify/functions/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: nextMessages.slice(-12), mode: adultMode ? "adult_education" : "general" }),
+        body: JSON.stringify({ messages: nextMessages.slice(-12), mode: adultMode ? "adult_education" : islamicMode ? "islamic_sunni_hanafi" : "general" }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not get a reply. Please try again.");
@@ -225,7 +239,8 @@ export default function App() {
         </View>
 
         <View style={styles.navRow}>
-          <Pressable onPress={() => setActiveScreen("chat")} style={[styles.navButton, activeScreen === "chat" && styles.navActive]}><Text style={[styles.navText, activeScreen === "chat" && styles.navTextActive]}>AI CHAT</Text></Pressable>
+          <Pressable onPress={() => { setActiveScreen("chat"); setIslamicMode(false); }} style={[styles.navButton, activeScreen === "chat" && styles.navActive]}><Text style={[styles.navText, activeScreen === "chat" && styles.navTextActive]}>AI CHAT</Text></Pressable>
+          <Pressable onPress={() => setActiveScreen("islamic")} style={[styles.navButton, activeScreen === "islamic" && styles.navActive]}><Text style={[styles.navText, activeScreen === "islamic" && styles.navTextActive]}>☪ DEEN</Text></Pressable>
           <Pressable onPress={() => setActiveScreen("images")} style={[styles.navButton, activeScreen === "images" && styles.navActive]}><Text style={[styles.navText, activeScreen === "images" && styles.navTextActive]}>✦ IMAGE STUDIO</Text></Pressable>
         </View>
         <Pressable
@@ -255,7 +270,20 @@ export default function App() {
           </View>
         )}
 
-        {activeScreen === "images" ? (
+        {activeScreen === "islamic" ? (
+          <ScrollView style={styles.chat} contentContainerStyle={styles.studioContent}>
+            <Text style={styles.studioEyebrow}>ZAYRON DEEN · ISLAMIC KNOWLEDGE</Text>
+            <Text style={styles.studioTitle}>Deen-e-Islam</Text>
+            <Text style={styles.studioSubtitle}>Sunni Hanafi learning with Quran, Sunnah and reliable references.</Text>
+            <View style={styles.islamicNotice}><Text style={styles.islamicNoticeText}>Jawabat mein hawale dene ki koshish hogi. Hadith number, riwayat ki sehat ya fiqhi hukm verify na ho to ZAYRON andaza nahi lagayega. Sanjeeda fatwe ke liye mustanad Mufti se rujoo karein.</Text></View>
+            {ISLAMIC_TOPICS.map((topic) => (
+              <Pressable key={topic.title} onPress={() => { setDraft(topic.prompt); setIslamicMode(true); setActiveScreen("chat"); setError(""); }} style={styles.islamicTopic}>
+                <View style={styles.islamicTopicCopy}><Text style={styles.islamicTopicTitle}>{topic.title}</Text><Text style={styles.islamicTopicSubtitle}>{topic.subtitle}</Text></View>
+                <Text style={styles.islamicTopicArrow}>›</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : activeScreen === "images" ? (
           <ScrollView style={styles.chat} contentContainerStyle={styles.studioContent} keyboardShouldPersistTaps="handled">
             <Text style={styles.studioEyebrow}>ZAYRON CREATIVE LAB</Text>
             <Text style={styles.studioTitle}>AI Image Studio</Text>
@@ -376,7 +404,7 @@ const styles = StyleSheet.create({
   greeting: { color: WHITE, fontSize: 21, fontWeight: "700" },
   green: { color: GREEN },
   description: { color: MUTED, fontSize: 12, marginTop: 7 },
-  navRow: { flexDirection: "row", gap: 8, marginTop: 14 },
+  navRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 14 },
   navButton: { borderWidth: 1, borderColor: "#245044", borderRadius: 12, paddingHorizontal: 13, paddingVertical: 9 },
   navActive: { borderColor: GREEN, backgroundColor: "#10251E" },
   navText: { color: MUTED, fontSize: 9, fontWeight: "800", letterSpacing: 0.8 },
@@ -386,6 +414,13 @@ const styles = StyleSheet.create({
   toolButtonActive: { borderColor: GREEN, backgroundColor: "#10251E" },
   toolText: { color: GREEN, fontSize: 8, fontWeight: "800", letterSpacing: 0.4 },
   studioContent: { paddingVertical: 20, gap: 13 },
+  islamicNotice: { borderWidth: 1, borderColor: "#245044", backgroundColor: "#0A1713", borderRadius: 13, padding: 12 },
+  islamicNoticeText: { color: "#B6C9C2", fontSize: 11, lineHeight: 17 },
+  islamicTopic: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderWidth: 1, borderColor: "#245044", backgroundColor: "#0A1112", borderRadius: 14, paddingHorizontal: 14, paddingVertical: 15 },
+  islamicTopicCopy: { flex: 1, gap: 5 },
+  islamicTopicTitle: { color: GREEN, fontSize: 11, fontWeight: "900", letterSpacing: 0.8 },
+  islamicTopicSubtitle: { color: MUTED, fontSize: 11, lineHeight: 16 },
+  islamicTopicArrow: { color: BLUE, fontSize: 26, paddingLeft: 10 },
   studioEyebrow: { color: BLUE, fontSize: 9, fontWeight: "900", letterSpacing: 2 },
   studioTitle: { color: WHITE, fontSize: 25, fontWeight: "900" },
   studioSubtitle: { color: MUTED, fontSize: 12, marginBottom: 8 },

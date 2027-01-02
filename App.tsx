@@ -150,6 +150,52 @@ export default function App() {
     }
   }
 
+
+  function toggleVoiceInput() {
+    if (Platform.OS !== "web" || typeof window === "undefined") {
+      setError("Voice input is not available in this native build yet. Use the keyboard for now.");
+      return;
+    }
+    const browser = window as any;
+    const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
+    if (listening && recognition) {
+      recognition.stop();
+      setListening(false);
+      return;
+    }
+    if (!Recognition) {
+      setError("This browser does not support voice input. Try Chrome on Android.");
+      return;
+    }
+    const instance: RecognitionLike = new Recognition();
+    instance.lang = "en-IN";
+    instance.interimResults = false;
+    instance.onresult = (event: any) => {
+      const transcript = event.results?.[0]?.[0]?.transcript;
+      if (transcript) setDraft((current) => current ? current + " " + transcript : transcript);
+    };
+    instance.onend = () => setListening(false);
+    instance.onerror = () => {
+      setListening(false);
+      setError("Voice input could not start. Check microphone permission and try again.");
+    };
+    setRecognition(instance);
+    setError("");
+    setListening(true);
+    try { instance.start(); } catch {
+      setListening(false);
+      setError("Microphone is busy. Please try again.");
+    }
+  }
+
+  function clearMemory() {
+    setMessages([]);
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      try { window.localStorage.removeItem("zayron-chat-memory-v1"); } catch { /* storage may be blocked */ }
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    }
+  }
+
   return (
     <SafeAreaView style={styles.safe}>
       <StatusBar style="light" />
@@ -327,6 +373,10 @@ const styles = StyleSheet.create({
   navActive: { borderColor: GREEN, backgroundColor: "#10251E" },
   navText: { color: MUTED, fontSize: 9, fontWeight: "800", letterSpacing: 0.8 },
   navTextActive: { color: GREEN },
+  assistantTools: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 9 },
+  toolButton: { borderWidth: 1, borderColor: "#245044", borderRadius: 10, paddingHorizontal: 9, paddingVertical: 7 },
+  toolButtonActive: { borderColor: GREEN, backgroundColor: "#10251E" },
+  toolText: { color: GREEN, fontSize: 8, fontWeight: "800", letterSpacing: 0.4 },
   studioContent: { paddingVertical: 20, gap: 13 },
   studioEyebrow: { color: BLUE, fontSize: 9, fontWeight: "900", letterSpacing: 2 },
   studioTitle: { color: WHITE, fontSize: 25, fontWeight: "900" },

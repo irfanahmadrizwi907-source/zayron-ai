@@ -86,6 +86,7 @@ export default function App() {
   const [activeScreen, setActiveScreen] = useState<"chat" | "images">("chat");
   const [imagePrompt, setImagePrompt] = useState("");
   const [imageRatio, setImageRatio] = useState("1:1");
+  const [imageCategory, setImageCategory] = useState("general");
   const [imageBusy, setImageBusy] = useState(false);
   const [generatedImage, setGeneratedImage] = useState("");
   const [imageError, setImageError] = useState("");
@@ -93,12 +94,16 @@ export default function App() {
   async function generateImage() {
     const prompt = imagePrompt.trim();
     if (!prompt || imageBusy) return;
+    if (imageCategory !== "general" && !adultMode) {
+      setImageError("Turn on 18+ Adult Wellness Mode first to use Adult Art Studio.");
+      return;
+    }
     setImageBusy(true); setImageError(""); setGeneratedImage("");
     try {
       const baseUrl = API_BASE_URL.trim().replace(/\/+$/, "");
       const response = await fetch(baseUrl + "/.netlify/functions/generate-image", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, aspectRatio: imageRatio }),
+        body: JSON.stringify({ prompt, aspectRatio: imageRatio, category: imageCategory, adultMode }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Image generation failed. Please try again.");
@@ -255,6 +260,9 @@ export default function App() {
             <Text style={styles.studioEyebrow}>ZAYRON CREATIVE LAB</Text>
             <Text style={styles.studioTitle}>AI Image Studio</Text>
             <Text style={styles.studioSubtitle}>Turn your imagination into an image.</Text>
+            <Text style={styles.fieldLabel}>IMAGE CATEGORY</Text>
+            <View style={styles.ratioRow}>{[{ value: "general", label: "GENERAL" }, { value: "romantic", label: "ROMANTIC" }, { value: "sensual", label: "SENSUAL" }, { value: "educational", label: "EDUCATION" }].map((item) => <Pressable key={item.value} onPress={() => { setImageCategory(item.value); setImageError(""); }} style={[styles.ratioButton, imageCategory === item.value && styles.ratioSelected]}><Text style={[styles.ratioText, imageCategory === item.value && styles.ratioTextSelected]}>{item.label}</Text></Pressable>)}</View>
+            {imageCategory !== "general" && <Text style={styles.studioHint}>{adultMode ? "18+ mode is on. Adult artwork stays tasteful, consensual and non-explicit." : "Adult Art Studio requires 18+ Adult Wellness Mode. Switch it on above first."}</Text>}
             <Text style={styles.fieldLabel}>DESCRIBE YOUR IMAGE</Text>
             <TextInput value={imagePrompt} onChangeText={(value) => { setImagePrompt(value); setImageError(""); }} placeholder="Example: cinematic 3D Islamic architecture at golden hour..." placeholderTextColor="#71817E" style={styles.promptInput} multiline maxLength={2000} />
             <Text style={styles.fieldLabel}>ASPECT RATIO</Text>

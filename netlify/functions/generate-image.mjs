@@ -96,7 +96,8 @@ export default async (request) => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${apiToken}`,
           },
-          body: JSON.stringify({ prompt, ...dimensions(aspectRatio), steps: 4 }),
+          // FLUX.1 Schnell accepts prompt and steps only; it rejects width/height.
+          body: JSON.stringify({ prompt, steps: 4 }),
           signal: controller.signal,
         },
       );
